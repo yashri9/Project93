@@ -1,6 +1,12 @@
 {
   "mcpServers": {
-    "swiggy-food": { "url": "https://mcp.swiggy.com/food" },
-    "swiggy-instamart": { "url": "https://mcp.swiggy.com/im" }
+    "swiggy-food": {
+      "url": "https://mcp.swiggy.com/food",
+      "auth": { "CLIENT_ID": "swiggy-mcp" }
+    },
+    "swiggy-instamart": {
+      "url": "https://mcp.swiggy.com/im",
+      "auth": { "CLIENT_ID": "swiggy-mcp" }
+    }
   }
 }
