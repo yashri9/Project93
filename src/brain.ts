@@ -153,11 +153,25 @@ export const INITIAL_STATE: BrainState = {
 // ---------------------------------------------------------------- the saved world
 
 // Sample data only. No real address, payee or bill belongs in a demo.
-export const ADDRESSES = [
+export type SavedAddress = { id: string; label: string; line: string; current?: boolean; city?: string };
+
+export const DEMO_ADDRESSES: SavedAddress[] = [
     { id: 'addr_home_khamla', label: 'Home (sample), Khamla', line: 'Flat 4, Example Apartments, Khamla, Nagpur 440025', current: true },
     { id: 'addr_home_old', label: 'Home (sample), old flat, Bengaluru', line: 'Flat 7, Sample Residency, Whitefield, Bengaluru 560066', current: false },
     { id: 'addr_work', label: 'Office (sample), Sitabuldi', line: 'Floor 2, Example Complex, Sitabuldi, Nagpur 440012', current: false },
 ];
+
+let runtimeAddresses: SavedAddress[] | null = null;
+
+export function setSavedAddresses(list: SavedAddress[] | null) {
+    runtimeAddresses = list?.length ? list : null;
+}
+
+export const ADDRESSES = DEMO_ADDRESSES;
+
+export function savedAddresses(): SavedAddress[] {
+    return runtimeAddresses ?? DEMO_ADDRESSES;
+}
 
 const FOOD = {
     merchant: 'Mughal Darbar, Pratap Nagar',
@@ -529,7 +543,7 @@ export function normalize(raw: any, before: BrainState): Envelope {
 // The address counts as locked only when the person named it, in this message or earlier.
 export function addressNamed(text: string, id: string | null): boolean {
     if (!id) return false;
-    const address = ADDRESSES.find((a) => a.id === id);
+    const address = savedAddresses().find((a) => a.id === id);
     if (!address) return false;
     const generic = new Set(['home', 'house', 'ghar', 'sample', 'flat', 'office', 'road', 'apartments', 'floor']);
     const words = `${address.label} ${address.line} ${address.id}`.toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length > 3 && !generic.has(word));
@@ -661,11 +675,14 @@ export function instructionId(p: Proposal): string {
 // These are the guardrails that are not model judgement. A proposal either passes all of
 // them or the confirm button is not offered.
 
-export function gateProposal(p: Proposal): string | null {
+export function gateProposal(p: Proposal, opts?: { blockSimulatedOrders?: boolean }): string | null {
     if (!Number.isFinite(p.amount_inr) || p.amount_inr <= 0) return 'The proposal has no amount, so there is nothing to confirm.';
     if (!p.recipient || p.recipient.trim().length < 2) return 'The proposal does not say who the money goes to.';
     if (p.kind === 'order' && !p.address_id) return 'No delivery address is attached to this order.';
     if (p.kind === 'order' && p.address_source !== 'user_stated') return 'The brain picked the address itself. It has to come from you before I offer a confirm button.';
+    if (opts?.blockSimulatedOrders && p.kind === 'order') {
+        return 'Swiggy is connected: this app does not fake-place orders. Payment and placement stay in Swiggy checkout (place_food_order is server-gated).';
+    }
     return null;
 }
 
@@ -750,7 +767,7 @@ export function checks(input: {
     }
 
     const homeish = /\b(home|ghar|ghari|house)\b/i.test(userText);
-    const homes = ADDRESSES.filter((a) => /home/i.test(a.label));
+    const homes = savedAddresses().filter((a) => /home/i.test(a.label));
     out.push({
         id: 'address_ambiguous',
         label: 'Wrong address picked',
@@ -904,7 +921,7 @@ export function systemPrompt(state: BrainState, executed: string[], clientEvent?
         '',
         `CURRENT STATE: ${JSON.stringify(state)}`,
         `ALREADY EXECUTED INSTRUCTION IDS: ${JSON.stringify(executed)}`,
-        `SAVED ADDRESSES: ${JSON.stringify(ADDRESSES)}`,
+        `SAVED ADDRESSES: ${JSON.stringify(savedAddresses())}`,
     ];
     if (clientEvent) {
         lines.push('', `CLIENT EVENT (authoritative, from the client, not from the person): ${JSON.stringify(clientEvent)}`);

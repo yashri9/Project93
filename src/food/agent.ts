@@ -401,7 +401,7 @@ export async function runAgent(input: {
             continue;
         }
 
-        const out = surface.call(tool, args);
+        const out = await Promise.resolve(surface.call(tool, args));
         const forModel = out.ok ? compactForModel(tool, out.data) : { error: out.error };
         const stepRecord: TraceStep = {
             n: trace.length + 1,

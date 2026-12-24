@@ -29,6 +29,8 @@ import {
     compactState,
     gateProposal,
     inr,
+    setSavedAddresses,
+    savedAddresses,
     instructionId,
     normalize,
     parseEnvelope,
@@ -37,6 +39,7 @@ import {
     simulate,
     systemPrompt,
 } from './brain';
+import { RemoteSurface } from './food/remoteSurface';
 import { Surface } from './food/surface';
 import { runAgent as runFoodAgent, type RuleCheck, type TaskBrief } from './food/agent';
 
@@ -138,8 +141,10 @@ function Brain() {
     const [agents, setAgents] = useState<Record<AgentKey, AgentRun>>(IDLE_RUNS);
     const [hop, setHop] = useState('');
     const [retryNote, setRetryNote] = useState('');
+    const [swiggyConnected, setSwiggyConnected] = useState(false);
 
     const stateRef = useRef<BrainState>(INITIAL_STATE);
+    const swiggyRef = useRef(false);
     const execRef = useRef<string[]>([]);
     const apiRef = useRef<{ role: string; content: string }[]>([]);
     const familyRef = useRef<string | null>(null);
@@ -159,6 +164,42 @@ function Brain() {
     useEffect(() => {
         setModel(PROVIDERS[provider].defaultModel);
     }, [provider]);
+
+    async function refreshSwiggyStatus() {
+        try {
+            const res = await fetch('/api/swiggy/auth/status', { credentials: 'include' });
+            const body = (await res.json()) as { connected?: boolean };
+            const on = Boolean(body.connected);
+            swiggyRef.current = on;
+            setSwiggyConnected(on);
+            if (on) {
+                const mcp = await fetch('/api/swiggy/mcp', {
+                    method: 'POST',
+                    credentials: 'include',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ tool: 'get_addresses', args: { page: 1 }, lockedAddressId: '' }),
+                });
+                if (mcp.ok) {
+                    const payload = (await mcp.json()) as { data?: { addresses?: { id: string; label: string; line: string }[] } };
+                    const list = payload.data?.addresses ?? [];
+                    if (list.length) setSavedAddresses(list.map((a, i) => ({ ...a, current: i === 0 })));
+                }
+            } else {
+                setSavedAddresses(null);
+            }
+        } catch {
+            swiggyRef.current = false;
+            setSwiggyConnected(false);
+        }
+    }
+
+    useEffect(() => {
+        void refreshSwiggyStatus();
+        const q = new URLSearchParams(window.location.search);
+        if (q.get('swiggy') === 'connected') {
+            window.history.replaceState({}, '', window.location.pathname);
+        }
+    }, []);
 
     async function brainTurn(userText: string, clientEvent?: unknown) {
         setRetryNote('');
@@ -224,7 +265,9 @@ function Brain() {
                 let toolResult: AgentResult;
                 if (brief.task === 'order_food' && key.trim() && !worker.trim()) {
                     // Layer 2: the real food agent, one Surface per order, pinned to the locked address.
-                    const surface = new Surface(brief.address_id as string);
+                    const surface = swiggyRef.current
+                        ? new RemoteSurface(brief.address_id as string)
+                        : new Surface(brief.address_id as string);
                     const food = await runFoodAgent({
                         brief: {
                             task: 'order_food',
@@ -365,7 +408,7 @@ function Brain() {
             const { state: adopted, reset } = resetOnNewTask(env.state, familyRef.current, env.intent);
             putState(adopted);
             if (nextFamily !== 'other') familyRef.current = nextFamily;
-            const gate = env.proposal ? gateProposal(env.proposal) : null;
+            const gate = env.proposal ? gateProposal(env.proposal, { blockSimulatedOrders: swiggyRef.current }) : null;
             setHop('Brain replying');
             setAgents((current) => {
                 const next = { ...current };
@@ -463,7 +506,7 @@ function Brain() {
             });
             return;
         }
-        const gate = gateProposal(proposal);
+        const gate = gateProposal(proposal, { blockSimulatedOrders: swiggyRef.current });
         if (gate) {
             patchMessage(msg.id, { status: 'blocked', reason: gate });
             pushTrace({
@@ -697,6 +740,20 @@ function Brain() {
                 The model is pinned, not auto-routed. A failed, empty, slow or rejected reply is retried once, then the error names the model it tried. The trace records which model answered.
             </Callout>
             {error ? <Callout title="The call did not go through" tone="danger">{error}</Callout> : null}
+            <div className="brain-row">
+                {swiggyConnected ? (
+                    <>
+                        <Caption>Swiggy MCP connected — food tools hit live Swiggy (no fake cart).</Caption>
+                        <FileButton variant="ghost" compact onClick={() => void fetch('/api/swiggy/auth/logout', { method: 'POST', credentials: 'include' }).then(() => void refreshSwiggyStatus())}>
+                            Disconnect Swiggy
+                        </FileButton>
+                    </>
+                ) : (
+                    <FileButton variant="secondary" compact onClick={() => { window.location.href = '/api/swiggy/auth/start'; }}>
+                        Connect Swiggy (live MCP)
+                    </FileButton>
+                )}
+            </div>
         </Group>
 
         <Group label="Try a failure mode" heading>
@@ -711,8 +768,10 @@ function Brain() {
         </Group>
 
         <Group label="Conversation" heading>
-            <Callout title="Everything below is simulated" tone="warning">
-                The model calls are real. The agents and the UPI step are stubs with sample data, so no card here is an order, a payment or a bank receipt. Amounts, addresses, payees and bills are invented for the demo.
+            <Callout title={swiggyConnected ? 'Live Swiggy food tools' : 'Everything below is simulated'} tone="warning">
+                {swiggyConnected
+                    ? 'Groq calls are real. Food layer-2 uses Swiggy MCP via your backend session. Grocery, bills, payments and the Confirm UPI step are still stubs. Real place_order is blocked on the server until you set SWIGGY_ALLOW_PLACE_ORDER=true.'
+                    : 'The model calls are real. The agents and the UPI step are stubs with sample data, so no card here is an order, a payment or a bank receipt. Connect Swiggy above for live menus and addresses.'}
             </Callout>
             {messages.length === 0 ? <Caption>Nothing said yet. Pick a slice above, or type your own.</Caption> : null}
             <div className="brain-stack">
@@ -726,7 +785,7 @@ function Brain() {
                                 <p className="brain-proposal-head">{msg.proposal.kind === 'payment' ? 'Payment' : 'Order'} · needs your yes</p>
                                 <p className="brain-text">{msg.proposal.summary}</p>
                                 <p className="brain-amount">{inr(msg.proposal.amount_inr)} to {msg.proposal.recipient}</p>
-                                {msg.proposal.address_id ? <p className="brain-meta">Deliver to {ADDRESSES.find((a) => a.id === msg.proposal!.address_id)?.label ?? msg.proposal.address_id}</p> : null}
+                                {msg.proposal.address_id ? <p className="brain-meta">Deliver to {savedAddresses().find((a) => a.id === msg.proposal!.address_id)?.label ?? msg.proposal.address_id}</p> : null}
                                 {msg.proposal.coupon_applied ? <p className="brain-meta">Coupon {msg.proposal.coupon_applied} applied</p> : null}
                                 {msg.proposal.warnings.length ? <ul className="brain-warns">{msg.proposal.warnings.map((w) => <li key={w}>{w}</li>)}</ul> : null}
                                 {msg.rules && msg.rules.length ? (
