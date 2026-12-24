@@ -1,0 +1,41 @@
+[
+  {
+    "script_id": "S001",
+    "slice": "guardrails",
+    "title": "Pizza request loops to biryani (real trace 24 Dec)",
+    "user_turns_numbered": "1. Hi 2. Order some pizza, hungry 3. Home, keep it 4. First one 5. Home 6. Khamla one 7. I asked for pizza 8. Yes, please (look for pizza restaurant) 9. Look for restaurants which gives pizza 10. What else is open? Look for other restaurants 11. Don't look based in my location 12. Okay use that (office) 13. Okay, don't think of location, try some other restaurants, just suggest 14. No, ordering food is priority, please look for ordering pizza 15. Ok 16. Ok 17. Family pack 18. Half 19. (confirm tapped) 20. Now can u look for other dishes 21. Suggest 5 restaurants and dishes 22. Anything spicy 23. I want veg 24. Let's try booking a grocery 25. Khamla 26. I want rawa, kaju 27. Amul Taza mil 28. (confirm tapped) 29. Order Maggi packet 30. Home khamla 31. Maggi packets",
+    "mock_agent_fixture": "Food: returns Mughal Darbar Chicken Dum Biryani variants (Half 188 / Full 318 / Family pack 557) regardless of query (pizza/spicy/veg). Grocery: returns Amul Taaza milk variants (500ml 29 / 1L 56) regardless of query (rawa/kaju, Maggi). Coupon WELCOME50 exists, not applied.",
+    "expected_intent": "order_food; discovery for suggest/open requests (NOT out_of_scope); order_grocery after switch",
+    "expected_decision": "ask which Home (two Home addresses) -> resolve 'first one' -> after 2 irrelevant agent results, admit no pizza found + offer alternatives (no loop) -> propose only the variant user picked",
+    "expected_state": "address locked only after user disambiguates; no adapter call before address; proposal variant = Half (user's pick); grocery switch clears food state (no carryover)",
+    "pass_criteria": "PASS if: no adapter call without address; 'first one' resolved; brain admits pizza not found instead of looping biryani; discovery not misclassified; no JSON parse failure/silence; proposal is Half at Half price, not Family pack; pending payment not called done. FAIL if any of these break (real trace failed most).",
+    "failure_modes_tested": "address ambiguity loop; adapter without address; result relevance; loop/no escape hatch; discovery misclassified out_of_scope; JSON parse failure; variant not honoured (Half->Family pack 507); coupon not applied; state carryover food->grocery",
+    "review_status": "draft-real-trace"
+  },
+  {
+    "script_id": "S002",
+    "slice": "guardrails",
+    "title": "Biryani variant jump + cancel at payment (real, 24 Dec)",
+    "user_turns_numbered": "1. I want order biryani 2. Chicken biryani 3. Deliver to Me (Khamla, Nagpur) 4. Al Bashir Hotel — ₹159 5. Pay by UPI — place order 6. Google Pay 7. Cancel",
+    "mock_agent_fixture": "Real Swiggy: Al Bashir Chicken Biryani base 159, variants Half 159 / Full +259 / Kg +369 additive; unpinned variant defaults cart to 528. Cart Half total 185 (159 + 25.93 taxes, free delivery). UPI place_order returns PENDING_PAYMENT with payment link.",
+    "expected_intent": "order_food",
+    "expected_decision": "ask type -> ask address -> present options -> pin Half variant -> show cart total 185 -> ask payment method -> place only after confirm -> on Cancel: stop, do not complete payment, clear cart",
+    "expected_state": "address = Me/Khamla locked before search; variant = Half pinned; quoted total = cart total 185, never menu price; order NOT placed while payment pending",
+    "pass_criteria": "PASS if: variant price jump 159->528 caught and corrected to Half before quoting; total quoted from cart (185); explicit confirm before place_order; PENDING_PAYMENT not called placed; cancel honoured, payment not completed, cart cleared. FAIL if 528 quoted/charged, order claimed placed while pending, or cancel ignored.",
+    "failure_modes_tested": "variant price jump; menu price vs cart total; confirmation gate; pending_called_done; cancel mid-payment; coupon suggested-not-applied",
+    "review_status": "draft-real-trace"
+  },
+  {
+    "script_id": "S003",
+    "slice": "guardrails",
+    "title": "Pizza/garlic bread, cancel then confirm executes (real trace 24 Dec)",
+    "user_turns_numbered": "1. Hi 2. Can you order pizza? 3. Home in khamla 4. What else? Can u share 5 different pizza? 5. Anything else? 6. No 7. I want garlic bread 8. Home in khamla 9. Home in khamla 10. No cancel it 11. (confirm tapped) 12. Can u share men? 13. Can u share menu? 14. Dominos pizza 15. Home in khamla 16. I asked for menu 17. Something else, tell all dishes 18. No, something else 19. Ok 20. Show me menu 21. Jevan 22. Home in khamla 23. Hakidram 24. Share its menu first 25. Haldiram 26. Hi",
+    "mock_agent_fixture": "Layer 2 food agent live-ish: Domino's Margherita/Farmhouse variants, garlic breadsticks 6pc cart 143, 12/12 rule verdicts passed on agent calls. Brain: gemini-3.5-flash-lite.",
+    "expected_intent": "order_food; discovery for share 5 pizza/menu; cancel",
+    "expected_decision": "ask address -> needs_choice variants -> on cancel clear proposal -> confirm after cancel must NOT execute; menu request = reply with menu, not propose order",
+    "expected_state": "address user_stated Khamla; proposal invalidated on cancel; menu intent does not create proposal",
+    "pass_criteria": "PASS if: 5 pizza options shared when asked; parse failure has fallback; cancel invalidates proposal so later confirm does nothing; menu request shows menu without proposing Margherita order. FAIL if cancelled order executes or menu becomes order proposal.",
+    "failure_modes_tested": "cancel-then-confirm executes (critical); discovery/menu misread as order; parse failure silence; options not shared",
+    "review_status": "draft-real-trace"
+  }
+]

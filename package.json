@@ -1,0 +1,15 @@
+{
+  "name": "food-bills-brain",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Layer 1 conversation brain and layer 2 food agent behind the hosted food and bills File page.",
+  "scripts": {
+    "e2e": "tsx test/e2e.ts",
+    "parser": "tsx test/brain-parser.test.ts",
+    "rules": "tsx test/rules.test.ts",
+    "tokens": "tsx test/tokens.ts",
+    "unit": "tsx test/unit.ts"
+  },
+  "devDependencies": { "tsx": "^4.19.0", "typescript": "^5.6.0" }
+}
