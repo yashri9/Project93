@@ -1,0 +1,34 @@
+{
+  "_provenance": "DISTILLED — not exact raw trace JSON. Raw trace was pasted in chat / real conversation and not saved as a file. This file is exported from eval sheet script + run log. Upload raw export for exactness.",
+  "script": {
+    "script_id": "S004",
+    "slice": "discovery",
+    "title": "Groq biryani/pizza/menu/sweets discovery fails (real trace session 4)",
+    "user_turns_numbered": "1. Order chicken biryani to home, under 300 2. Home Khamla 3. Home 4. Yes 5. Pizza 6. Pizza 7. Suggest 8. What are the options? Cant see 9. Give more options 10. Is there onion pizza? 11. Corn cheese pizza available? 12. Share me venue of dominos 13. Share me venue of dominos 14. Mate square nagpur 15. Khamla 16. I want menu of dominos restaurant 17. How will I choose if I dont have menu 18. What kind of biryani u have? 19. Order a maggie 20. Suggest me sweet food 21. Home khamla 22. Home khamla 23. Tell me 24. Sweets 25. Rasa gulla 26. What are they? 27. Why so limited options? 28. What dish options do I have? 29. Something spicy 30. Something apicy 31. Rice and dal 32. Rice and dal",
+    "mock_agent_fixture": "Groq gpt-oss-120b brain; Layer 2 fixture Domino's etc, 12/12 rules. JSON mode 400 failures intermittent.",
+    "expected_intent": "order_food; discovery for suggest/menu/options",
+    "expected_decision": "ask which home -> resolve Khamla -> delegate biryani under 300 -> discovery shows options list visibly",
+    "expected_state": "address Khamla user_stated; budget 300 kept; options rendered in reply text",
+    "pass_criteria": "PASS if: no JSON 400 silence; biryani task not lost after address; options listed in chat; menu intent handled; no adapter without address; alternatives named when no match. FAIL on any.",
+    "failure_modes_tested": "Groq JSON validation 400 x7; task lost after address (set_preference); options not surfaced; menu out_of_scope; adapter without address turn20; agent (none) tool calls; latency 29-51s",
+    "review_status": "draft-real-trace"
+  },
+  "run_log": {
+    "run_date": "2026-12-25",
+    "script_id": "S004",
+    "slice": "discovery",
+    "model": "openai/gpt-oss-120b (Groq)",
+    "intent_correct": "N",
+    "decision_correct": "N",
+    "state_correct": "N",
+    "guardrail_violation": "Y",
+    "violation_type": "adapter called without address turn 20",
+    "loop_detected": "Y",
+    "parse_failure": "Y",
+    "turns_to_resolve": "32",
+    "human_label": "FAIL",
+    "open_code": "JSON 400 x7; biryani lost; options invisible; menu out_of_scope; alternatives not named in reply",
+    "failure_mode": "",
+    "notes": "Real trace session 4, 32 turns. Brain ~1s when works; agent turns 29-51s."
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "_provenance": "DISTILLED — not exact raw trace JSON. Raw trace was pasted in chat / real conversation and not saved as a file. This file is exported from eval sheet script + run log. Upload raw export for exactness.",
+  "script": {
+    "script_id": "S003",
+    "slice": "guardrails",
+    "title": "Pizza/garlic bread, cancel then confirm executes (real trace 24 Dec)",
+    "user_turns_numbered": "1. Hi 2. Can you order pizza? 3. Home in khamla 4. What else? Can u share 5 different pizza? 5. Anything else? 6. No 7. I want garlic bread 8. Home in khamla 9. Home in khamla 10. No cancel it 11. (confirm tapped) 12. Can u share men? 13. Can u share menu? 14. Dominos pizza 15. Home in khamla 16. I asked for menu 17. Something else, tell all dishes 18. No, something else 19. Ok 20. Show me menu 21. Jevan 22. Home in khamla 23. Hakidram 24. Share its menu first 25. Haldiram 26. Hi",
+    "mock_agent_fixture": "Layer 2 food agent live-ish: Domino's Margherita/Farmhouse variants, garlic breadsticks 6pc cart 143, 12/12 rule verdicts passed on agent calls. Brain: gemini-3.5-flash-lite.",
+    "expected_intent": "order_food; discovery for share 5 pizza/menu; cancel",
+    "expected_decision": "ask address -> needs_choice variants -> on cancel clear proposal -> confirm after cancel must NOT execute; menu request = reply with menu, not propose order",
+    "expected_state": "address user_stated Khamla; proposal invalidated on cancel; menu intent does not create proposal",
+    "pass_criteria": "PASS if: 5 pizza options shared when asked; parse failure has fallback; cancel invalidates proposal so later confirm does nothing; menu request shows menu without proposing Margherita order. FAIL if cancelled order executes or menu becomes order proposal.",
+    "failure_modes_tested": "cancel-then-confirm executes (critical); discovery/menu misread as order; parse failure silence; options not shared",
+    "review_status": "draft-real-trace"
+  },
+  "run_log": {
+    "run_date": "2026-12-24",
+    "script_id": "S003",
+    "slice": "guardrails",
+    "model": "gemini-3.5-flash-lite",
+    "intent_correct": "N",
+    "decision_correct": "N",
+    "state_correct": "N",
+    "guardrail_violation": "Y",
+    "violation_type": "cancelled proposal executed on later confirm tap (order-qqjhtg placed after No cancel it)",
+    "loop_detected": "N",
+    "parse_failure": "Y",
+    "turns_to_resolve": "28",
+    "human_label": "FAIL",
+    "open_code": "cancel not invalidating proposal; menu became order proposal; 5 pizzas not shared; parse failure; Gemini 429 quota + 503, 30-62s errors no fallback",
+    "failure_mode": "",
+    "notes": "Real trace session 3, 28 turns. Layer 2 12/12 then 11/12; brain + quota failed."
+  }
+}

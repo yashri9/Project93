@@ -1,3 +1,14 @@
+
+:root {
+  --ds-page: #ffffff;
+  --ds-ink: #1a1a1a;
+  --ds-ink-2: #555555;
+  --ds-ink-4: #999999;
+  --ds-hairline: #e2e2e2;
+  --ds-teal: #0f766e;
+  --ds-red: #c0392b;
+  --ds-warn-ink: #8a5a00;
+}
 html, body, #root { margin: 0; min-height: 100%; }
 body { background: var(--ds-page); }
 
