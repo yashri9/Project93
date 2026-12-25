@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { baseUrl, json, redirect } from '../../_lib/http.js';
 import { exchangeCode } from '../../_lib/oauthClient.js';
+import { consumeOAuthPending } from '../../_lib/oauthPendingStore.js';
 import { clearPending, readPending, writeSession } from '../../_lib/swiggySession.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -10,9 +11,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     const code = typeof req.query.code === 'string' ? req.query.code : '';
     const state = typeof req.query.state === 'string' ? req.query.state : '';
-    const pending = readPending(req.headers.cookie);
+    const pending =
+        readPending(req.headers.cookie) ??
+        (state ? consumeOAuthPending(state) : null);
     if (!pending || !code || state !== pending.state) {
-        json(res, 400, { error: 'invalid_oauth_state' });
+        json(res, 400, {
+            error: 'invalid_oauth_state',
+            message:
+                'OAuth state cookie missing or expired. Use http://localhost:3000 (not 127.0.0.1), keep one browser tab, and click Connect Swiggy again without restarting the dev server mid-login.',
+        });
         return;
     }
     try {

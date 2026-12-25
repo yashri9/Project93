@@ -1,6 +1,7 @@
 import type { VercelResponse } from '@vercel/node';
 import { clearCookie, setCookie } from './http.js';
 import { open, seal } from './crypto.js';
+import { rememberOAuthPending } from './oauthPendingStore.js';
 
 export type SwiggyTokens = {
     access_token: string;
@@ -61,6 +62,7 @@ export function readPending(cookieHeader: string | undefined): OAuthPending | nu
 
 export function writePending(res: VercelResponse, pending: OAuthPending) {
     setCookie(res, PENDING_COOKIE, seal(pending), 600);
+    import('./oauthPendingStore.js').then(({ rememberOAuthPending }) => rememberOAuthPending(pending)).catch(() => undefined);
 }
 
 export function clearPending(res: VercelResponse) {

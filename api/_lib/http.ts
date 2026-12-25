@@ -55,7 +55,10 @@ export function parseCookies(header: string | undefined): Record<string, string>
 
 export function setCookie(res: VercelResponse, name: string, value: string, maxAgeSec: number) {
     const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-    res.setHeader('Set-Cookie', `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure}`);
+    const piece = `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure}`;
+    const r = res as VercelResponse & { appendHeader?: (key: string, value: string) => void };
+    if (typeof r.appendHeader === 'function') r.appendHeader('Set-Cookie', piece);
+    else res.setHeader('Set-Cookie', piece);
 }
 
 export function clearCookie(res: VercelResponse, name: string) {
