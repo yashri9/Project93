@@ -367,7 +367,7 @@ export async function runAgent(input: {
     const messages: { role: string; content: string }[] = [{ role: 'user', content: `TASK BRIEF: ${JSON.stringify(brief)}` }];
 
     for (let step = 0; step < 12; step++) {
-        const reply = await callModel({ provider: input.provider, key: input.key, model: input.model, system: systemPrompt(brief, surface, trace), messages: compactHistory(messages), onRetry: input.onRetry });
+        const reply = await callModel({ provider: input.provider, key: input.key, model: input.model, proxy: input.proxy, system: systemPrompt(brief, surface, trace), messages: compactHistory(messages), onRetry: input.onRetry });
         tokens = reply.tokens ?? tokens;
         usedModel = reply.model;
         let raw: any;
