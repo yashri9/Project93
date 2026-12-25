@@ -191,18 +191,21 @@ export function compactForModel(tool: string, data: any): any {
     return data;
 }
 
-export function compactHistory(messages: { role: string; content: string }[], keepFull = 2): { role: string; content: string }[] {
+// A run does not need every earlier payload resent, and Groq bills every resent token against a
+// tokens-per-minute ceiling. Keep only the last two tool results and cut each to a bounded slice,
+// so a long run cannot grow its own request without bound. The full payloads stay in the trace.
+export const HISTORY_TOOL_RESULTS = 2;
+export const HISTORY_TOOL_RESULT_CHARS = 700;
+
+export function compactHistory(messages: { role: string; content: string }[], keepFull = HISTORY_TOOL_RESULTS): { role: string; content: string }[] {
     const toolIdx = messages.map((m, i) => (/^TOOL RESULT \(/.test(m.content) ? i : -1)).filter((i) => i >= 0);
     const keep = new Set(toolIdx.slice(-keepFull));
-    // Search and menu results are the reference data an order is built from, so they stay whole
-    // however long the run gets. Older cart reads, coupon checks and the like do not.
-    for (const i of toolIdx) if (/^TOOL RESULT \((food_search_menu|food_search_restaurants|food_get_restaurant_menu)\)/.test(messages[i].content)) keep.add(i);
     return messages.map((m, i) => {
-        if (toolIdx.includes(i) && !keep.has(i)) {
-            const name = (m.content.match(/^TOOL RESULT \(([^)]+)\)/) ?? [])[1] ?? 'tool';
-            return { role: m.role, content: `TOOL RESULT (${name}): earlier in this run; already used, not re-sent.` };
-        }
-        return m;
+        if (!toolIdx.includes(i)) return m;
+        const name = (m.content.match(/^TOOL RESULT \(([^)]+)\)/) ?? [])[1] ?? 'tool';
+        if (!keep.has(i)) return { role: m.role, content: `TOOL RESULT (${name}): earlier in this run; already used, not re-sent.` };
+        if (m.content.length <= HISTORY_TOOL_RESULT_CHARS) return m;
+        return { role: m.role, content: `${m.content.slice(0, HISTORY_TOOL_RESULT_CHARS)}… [cut: ${m.content.length - HISTORY_TOOL_RESULT_CHARS} characters not re-sent]` };
     });
 }
 
@@ -231,7 +234,7 @@ export async function callModel(input: { provider: Provider; key: string; model:
             ? await fetch(input.proxy, {
                   method: 'POST',
                   headers: { 'content-type': 'application/json' },
-                  body: JSON.stringify({ provider: input.provider, model: input.model, system: input.system, messages: input.messages, json: jsonMode, temperature: 0.2, max_tokens: 1500 }),
+                  body: JSON.stringify({ provider: input.provider, model: input.model, system: input.system, messages: input.messages, json: jsonMode, temperature: 0.2, max_tokens: 800 }),
               })
             : await fetch(PROVIDERS[input.provider].url, { method: 'POST', headers, body: JSON.stringify(body) });
         const raw = await response.text();
