@@ -174,20 +174,38 @@ export type RetryNotice = { attempt: number; of: number; waitMs: number; model: 
 //    trace for the evals);
 //  - anything older than the last four tool results collapses to one line.
 export function compactForModel(tool: string, data: any): any {
-    if (tool === 'food_get_restaurant_menu' && Array.isArray(data?.menu)) {
-        return {
-            restaurant_id: data.restaurant_id,
-            name: data.name,
-            eta_min: data.eta_min,
-            rating: data.rating,
-            menu: data.menu.map((item: any) => ({
-                item_id: item.item_id,
-                name: item.name,
-                veg: item.veg,
-                variants: (item.variants ?? []).map((variant: any) => ({ variant_id: variant.id ?? variant.variant_id, label: variant.label, cart_total: variant.cart_total })),
-                ...(item.addons && item.addons.length ? { addons: item.addons } : {}),
-            })),
-        };
+    if (tool === 'food_get_restaurant_menu') {
+        const menu = data?.menu ?? data?.dishes;
+        if (Array.isArray(menu)) {
+            if (data?.dishes && !data?.menu) {
+                return {
+                    restaurant_id: data.id,
+                    name: data.name,
+                    source: data.source,
+                    note: data.note,
+                    menu: menu.map((item: any) => ({
+                        item_id: item.item_id,
+                        name: item.item ?? item.name,
+                        price: item.price,
+                        price_note: item.price_note,
+                        provenance: item.provenance,
+                    })),
+                };
+            }
+            return {
+                restaurant_id: data.restaurant_id,
+                name: data.name,
+                eta_min: data.eta_min,
+                rating: data.rating,
+                menu: menu.map((item: any) => ({
+                    item_id: item.item_id,
+                    name: item.name,
+                    veg: item.veg,
+                    variants: (item.variants ?? []).map((variant: any) => ({ variant_id: variant.id ?? variant.variant_id, label: variant.label, cart_total: variant.cart_total })),
+                    ...(item.addons && item.addons.length ? { addons: item.addons } : {}),
+                })),
+            };
+        }
     }
     return data;
 }
@@ -311,16 +329,37 @@ export function summarise(tool: string, data: any): string {
         switch (tool) {
             case 'get_addresses':
                 return `${data.addresses.length} saved addresses; this order is locked to ${data.locked_address_id}`;
-            case 'food_search_restaurants':
+            case 'food_search_restaurants': {
+                const places = data.restaurants ?? [];
+                const alt = data.alternatives ?? [];
+                const fmtPlace = (r: any) =>
+                    r.rating != null && r.eta_min != null
+                        ? `${r.name} (${r.rating}★, ${r.eta_min} min)`
+                        : `${r.name}${r.area ? `, ${r.area}` : ''}${r.price_for_two ? `, ₹${r.price_for_two} for two` : ''}`;
                 return data.no_match
-                    ? `no restaurant matches "${data.query}"; ${data.alternatives.length} deliver here instead: ${data.alternatives.map((r: any) => r.name).join(', ')}`
-                    : `${data.restaurants.length} restaurants deliver here: ${data.restaurants.map((r: any) => `${r.name} (${r.rating}★, ${r.eta_min} min)`).join(', ')}`;
-            case 'food_search_menu':
+                    ? `no restaurant matches "${data.query}"; ${alt.length} deliver here instead: ${alt.map((r: any) => r.name).join(', ')}`
+                    : `${places.length} restaurants deliver here: ${places.map(fmtPlace).join(', ')}`;
+            }
+            case 'food_search_menu': {
+                const results = data.results ?? [];
+                const alt = data.alternatives ?? [];
+                const fmtDish = (r: any) => {
+                    const at = r.restaurant ?? r.place_name ?? 'unknown place';
+                    const price =
+                        r.price_from != null ? inr(r.price_from) : r.price === null ? 'no price in directory' : inr(r.price);
+                    return `${r.item} at ${at} (${price})`;
+                };
                 return data.no_match
-                    ? `no dish matches "${data.query}"; nearby instead: ${data.alternatives.slice(0, 4).map((a: any) => `${a.item} at ${a.restaurant} from ${inr(a.price_from)}`).join(', ')}`
-                    : `${data.results.length} dishes found: ${data.results.slice(0, 4).map((r: any) => `${r.item} at ${r.restaurant} from ${inr(r.price_from)}`).join(', ')}`;
-            case 'food_get_restaurant_menu':
-                return `${data.name}: ${data.menu.length} items, from ${inr(Math.min(...data.menu.map((m: any) => m.price_from)))}`;
+                    ? `no dish matches "${data.query}"; nearby instead: ${alt.slice(0, 4).map(fmtDish).join(', ')}`
+                    : `${results.length} dishes found: ${results.slice(0, 4).map(fmtDish).join(', ')}`;
+            }
+            case 'food_get_restaurant_menu': {
+                const menu = data.menu ?? data.dishes;
+                if (!Array.isArray(menu) || menu.length === 0) return `${data.name}: menu read (${data.source ?? 'live'})`;
+                const prices = menu.map((m: any) => m.price_from).filter((p: unknown) => typeof p === 'number');
+                const from = prices.length ? inr(Math.min(...prices)) : 'no prices in directory';
+                return `${data.name}: ${menu.length} items${typeof from === 'string' ? `, ${from}` : `, from ${from}`}`;
+            }
             case 'food_update_food_cart':
                 return data.cart_cleared ? `cart set, and the cart at ${data.cleared_restaurant} was cleared` : 'cart set; read it back for the total';
             case 'food_get_food_cart':
