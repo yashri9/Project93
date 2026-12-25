@@ -88,6 +88,7 @@ export type TraceStep = {
     data?: unknown;
     ok: boolean;
     blocked?: string;
+    source?: 'swiggy-mcp' | 'nagpur-directory' | 'client';
 };
 
 export type ResultOption = { restaurant: string; item: string; variant: string; cart_total: number; eta_min: number; rating: number };
@@ -433,13 +434,22 @@ export async function runAgent(input: {
 
         const out = await Promise.resolve(surface.call(tool, args));
         const forModel = out.ok ? compactForModel(tool, out.data) : { error: out.error };
+        const src =
+            out.ok && out.data && typeof out.data === 'object' && (out.data as { source?: string }).source === 'nagpur-directory'
+                ? 'nagpur-directory'
+                : out.ok && out.data && typeof out.data === 'object' && (out.data as { source?: string }).source === 'swiggy-mcp'
+                  ? 'swiggy-mcp'
+                  : undefined;
         const stepRecord: TraceStep = {
             n: trace.length + 1,
             tool,
             args,
-            result_summary: out.ok ? summarise(tool, out.data) : `error: ${out.error ?? 'failed'}`,
+            result_summary: out.ok
+                ? `${summarise(tool, out.data)}${src ? ` [${src}]` : ''}`
+                : `error: ${out.error ?? 'failed'}`,
             data: out.ok ? out.data : { error: out.error },
             ok: out.ok,
+            source: src,
         };
         trace.push(stepRecord);
         input.onStep?.(stepRecord);

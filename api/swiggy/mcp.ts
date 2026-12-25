@@ -32,7 +32,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
         let data = result.data;
         if (tool === 'get_addresses') data = normalizeGetAddresses(data, lockedAddressId);
-        json(res, 200, { ok: true, data });
+        json(res, 200, { ok: true, source: 'swiggy-mcp', data });
     } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         if (msg.startsWith('refresh_failed')) {

@@ -11,9 +11,11 @@
     "tokens": "tsx test/tokens.ts",
     "unit": "tsx test/unit.ts",
     "dev": "vite",
+    "dev:api": "vercel dev",
     "build": "vite build",
     "preview": "vite preview",
-    "directory": "tsx test/directory.test.ts"
+    "directory": "tsx test/directory.test.ts",
+    "federated": "tsx test/federated-surface.test.ts"
   },
   "devDependencies": {
     "@types/react": "^18.3.3",
