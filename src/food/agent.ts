@@ -206,7 +206,7 @@ export function compactHistory(messages: { role: string; content: string }[], ke
     });
 }
 
-export async function callModel(input: { provider: Provider; key: string; model: string; system: string; messages: { role: string; content: string }[]; onRetry?: (notice: RetryNotice) => void }): Promise<{ text: string; tokens: number | null; model: string }> {
+export async function callModel(input: { provider: Provider; key: string; model: string; system: string; messages: { role: string; content: string }[]; proxy?: string; onRetry?: (notice: RetryNotice) => void }): Promise<{ text: string; tokens: number | null; model: string }> {
     const send = async (jsonMode: boolean) => {
         const body: Record<string, unknown> = {
             model: input.model,
@@ -225,8 +225,29 @@ export async function callModel(input: { provider: Provider; key: string; model:
             headers['HTTP-Referer'] = 'https://files.instinct.com';
             headers['X-Title'] = 'Instinct File';
         }
-        const response = await fetch(PROVIDERS[input.provider].url, { method: 'POST', headers, body: JSON.stringify(body) });
+        // Proxy mode: the server holds the key and this page sends no secret. Same request shape,
+        // same JSON object back, reshaped here into the provider's own response shape.
+        const response = input.proxy
+            ? await fetch(input.proxy, {
+                  method: 'POST',
+                  headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify({ provider: input.provider, model: input.model, system: input.system, messages: input.messages, json: jsonMode, temperature: 0.2, max_tokens: 1500 }),
+              })
+            : await fetch(PROVIDERS[input.provider].url, { method: 'POST', headers, body: JSON.stringify(body) });
         const raw = await response.text();
+        if (input.proxy && response.ok) {
+            try {
+                const data = JSON.parse(raw);
+                return {
+                    ok: true,
+                    status: 200,
+                    retryAfter: null,
+                    raw: JSON.stringify({ model: data.model ?? input.model, choices: [{ message: { content: data.text ?? '' } }], usage: { total_tokens: data.tokens ?? null } }),
+                };
+            } catch {
+                return { ok: false, status: 502, raw: '{"error":"proxy returned non-JSON"}', retryAfter: null };
+            }
+        }
         return { ok: response.ok, status: response.status, raw, retryAfter: response.headers?.get?.('retry-after') ?? null };
     };
     let result = await send(true);
@@ -244,14 +265,17 @@ export async function callModel(input: { provider: Provider; key: string; model:
             result = await send(true);
         }
     }
-    if (!result.ok && result.status === 400 && /response_format|json_object|json mode/i.test(result.raw)) {
+    // Groq answers a too-small JSON-mode budget with "Failed to validate JSON", so any 400 that
+    // mentions JSON retries once without response_format.
+    if (!result.ok && result.status === 400 && /response_format|json_object|json mode|json/i.test(result.raw)) {
         result = await send(false);
     }
     if (!result.ok) {
         let detail = result.raw.slice(0, 300);
         try {
-            const parsedError = JSON.parse(result.raw).error;
-            detail = typeof parsedError === 'string' ? parsedError : (parsedError?.message ?? JSON.stringify(parsedError ?? result.raw.slice(0, 300)));
+            const parsedBody = JSON.parse(result.raw);
+            const parsedError = parsedBody.error;
+            detail = typeof parsedError === 'string' ? (parsedBody.message ?? parsedError) : (parsedError?.message ?? JSON.stringify(parsedError ?? result.raw.slice(0, 300)));
         } catch {}
         throw new Error(`${PROVIDERS[input.provider].label} ${result.status}: ${detail}`);
     }
@@ -331,6 +355,7 @@ export async function runAgent(input: {
     provider: Provider;
     key: string;
     model: string;
+    proxy?: string;
     onStep?: (step: TraceStep) => void;
     onRetry?: (notice: RetryNotice) => void;
 }): Promise<{ result: AgentResult; rules: RuleCheck[]; tokens: number | null; model: string }> {
