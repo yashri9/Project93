@@ -133,7 +133,7 @@ export type AgentResult = {
     options: AgentOption[];
     cart: { items: { name: string; variant: string; qty: number; price_inr: number }[]; total: number; coupon_applied: string | null; delivery_fee_inr?: number };
     question: string | null;
-    trace: { tool: string; args: Record<string, unknown>; result_summary: string; agent?: string; stub?: boolean }[];
+    trace: { tool: string; args: Record<string, unknown>; result_summary: string; agent?: string; stub?: boolean; source?: string; fallback?: string }[];
     note?: string;
 };
 

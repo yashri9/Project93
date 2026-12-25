@@ -402,7 +402,20 @@ export function billFor(lines: CartLine[], coupon: string | null): Bill {
 
 export type ToolCall = { tool: string; args: Record<string, unknown> };
 
-export type ToolResult = { ok: boolean; data?: unknown; error?: string; event?: string };
+export type ToolSource = 'swiggy-mcp' | 'nagpur-directory' | 'fixtures';
+export type ToolResult = {
+    ok: boolean;
+    data?: unknown;
+    error?: string;
+    event?: string;
+    source?: ToolSource;
+    // Why the directory answered instead of Swiggy: not connected, or the live call failed.
+    fallback?: string;
+    // The live payload before normalisation. Kept on the trace, never sent to the model.
+    raw?: unknown;
+    // The live call failed in a way another source may answer (network, auth, 5xx).
+    unavailable?: boolean;
+};
 
 // One ordering session. Every call the agent makes goes through here, and the surface
 // records the events the rule engine reads: a cart wipe, a read-back, an address attempt.

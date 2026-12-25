@@ -39,9 +39,8 @@ import {
     simulate,
     systemPrompt,
 } from './brain';
-import { RemoteSurface } from './food/remoteSurface';
+import { LiveFirstSurface } from './food/liveFirstSurface';
 import { Surface } from './food/surface';
-import { DirectorySurface } from './food/directorySurface';
 import { directoryChecks } from './food/directoryChecks';
 import { SERVER_PROXY, serverKeyStatus } from './llm';
 import { runAgent as runFoodAgent, type RuleCheck, type TaskBrief } from './food/agent';
@@ -274,11 +273,10 @@ function Brain() {
                 let toolResult: AgentResult;
                 if (brief.task === 'order_food' && (worker.trim() || keyStatus?.configured)) {
                     // Layer 2: the real food agent, one Surface per order, pinned to the locked address.
-                    // Three sources, never confused: live Swiggy when connected, else the Nagpur
-                    // directory. The fixture Surface stays importable for the headless tests.
-                    const surface = swiggyRef.current
-                        ? new RemoteSurface(brief.address_id as string)
-                        : new DirectorySurface(brief.address_id as string);
+                    // Live Swiggy is the default; the Nagpur directory answers only when Swiggy is not
+                    // connected or a live call fails, and every trace step names the source that answered.
+                    // The fixture Surface stays importable for the headless tests.
+                    const surface = new LiveFirstSurface(brief.address_id as string, swiggyRef.current);
                     const food = await runFoodAgent({
                         brief: {
                             task: 'order_food',
@@ -300,14 +298,14 @@ function Brain() {
                                 [agentKey]: {
                                     ...current[agentKey],
                                     status: 'active',
-                                    steps: [...current[agentKey].steps, { tool: step.tool, summary: step.result_summary }],
+                                    steps: [...current[agentKey].steps, { tool: step.tool, summary: step.source ? `[${step.source}] ${step.result_summary}` : step.result_summary }],
                                     calls: current[agentKey].steps.length + 1,
                                 },
                             }));
                             setHop(`${agentKey} agent: ${step.tool}`);
                         },
                     });
-                    rules = surface instanceof DirectorySurface ? [...food.rules, ...directoryChecks(food.result, surface)] : food.rules;
+                    rules = surface.answeredBy.has('nagpur-directory') ? [...food.rules, ...directoryChecks(food.result, surface.directory)] : food.rules;
                     setRetryNote('');
                     toolResult = {
                         status: (food.result.status === 'pending' ? 'ready_to_confirm' : food.result.status) as AgentResult['status'],
@@ -318,8 +316,8 @@ function Brain() {
                             coupon_applied: food.result.cart.coupon_applied,
                         },
                         question: food.result.question,
-                        trace: food.result.trace.map((step) => ({ tool: step.tool, args: step.args, result_summary: step.result_summary, agent: agentKey, stub: false })),
-                        note: `Layer 2 food agent: ${food.result.trace.length} tool calls. Rule verdicts: ${food.rules.filter((rule) => rule.pass).length} of ${food.rules.length} passed.`,
+                        trace: food.result.trace.map((step) => ({ tool: step.tool, args: step.args, result_summary: step.result_summary, agent: agentKey, stub: false, source: step.source, fallback: step.fallback })),
+                        note: `Layer 2 food agent: ${food.result.trace.length} tool calls, answered by ${[...surface.answeredBy].join(' and ') || 'no source'}${surface.fallbackReason ? ` (fallback: ${surface.fallbackReason})` : ''}. Rule verdicts: ${food.rules.filter((rule) => rule.pass).length} of ${food.rules.length} passed.`,
                     };
                 } else {
                     toolResult = runAgent(brief);
@@ -772,7 +770,7 @@ function Brain() {
         <Group label="Conversation" heading>
             <Callout title={swiggyConnected ? 'Live Swiggy food tools' : 'Nagpur directory, not Swiggy'} tone="warning">
                 {swiggyConnected
-                    ? 'Groq calls are real. Food layer-2 uses Swiggy MCP via your backend session. Grocery, bills, payments and the Confirm UPI step are still stubs. Real place_order is blocked on the server until you set SWIGGY_ALLOW_PLACE_ORDER=true.'
+                    ? 'Groq calls are real. Every restaurant, menu, cart and bill comes from Swiggy MCP through the server adapter; if a live call fails, the run falls back to the Nagpur directory and the trace says so on each step. Grocery, bills, payments and the Confirm UPI step are still stubs. Real place_order is blocked on the server until you set SWIGGY_ALLOW_PLACE_ORDER=true.'
                     : 'Swiggy is not connected. The food agent is reading the Nagpur directory: 59 real places and 741 real dish names from public sources, with no dish prices, no menu and no checkout. It can find a place and a dish and tell you what two people typically spend there; it cannot price a cart or place an order. Grocery, bills, payments and the UPI step are stubs.'}
             </Callout>
             {messages.length === 0 ? <Caption>Nothing said yet. Pick a slice above, or type your own.</Caption> : null}

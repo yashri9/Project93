@@ -5,7 +5,7 @@
 // changes the price has to come back as a choice, placing is refused in an order run, and
 // every call is on the trace the evals read.
 
-import { ADDRESSES, ALLOWED_IN_PLACE_RUN, CHECK_RUN, FORBIDDEN_IN_ORDER_RUN, Surface, TOOLS, inr } from './surface';
+import { ADDRESSES, ALLOWED_IN_PLACE_RUN, CHECK_RUN, FORBIDDEN_IN_ORDER_RUN, Surface, TOOLS, ToolSource, inr } from './surface';
 
 export type Provider = 'openrouter' | 'xai' | 'google' | 'groq';
 export type ModelOption = { id: string; label: string };
@@ -88,6 +88,9 @@ export type TraceStep = {
     data?: unknown;
     ok: boolean;
     blocked?: string;
+    source?: ToolSource;
+    fallback?: string;
+    raw?: unknown;
 };
 
 export type ResultOption = { restaurant: string; item: string; variant: string; cart_total: number; eta_min: number; rating: number };
@@ -440,6 +443,9 @@ export async function runAgent(input: {
             result_summary: out.ok ? summarise(tool, out.data) : `error: ${out.error ?? 'failed'}`,
             data: out.ok ? out.data : { error: out.error },
             ok: out.ok,
+            ...(out.source ? { source: out.source } : {}),
+            ...(out.fallback ? { fallback: out.fallback } : {}),
+            ...(out.raw !== undefined ? { raw: out.raw } : {}),
         };
         trace.push(stepRecord);
         input.onStep?.(stepRecord);

@@ -52,6 +52,16 @@ The brain never sees the tool results directly: it sees the agent's structured r
 - The page needs `react` and `@instinct/files`, which come from the hosting platform. To host it the same way, it is built as an Instinct File: `file.json` plus `src/`, built and published by the platform.
 - A key is never in this repo. The page takes it at runtime, holds it in the tab, and sends it only to the provider it names.
 
+## Live Swiggy food path
+
+Food runs go to Swiggy first: `LiveFirstSurface` (`src/food/liveFirstSurface.ts`) sends every tool call through `RemoteSurface` to `/api/swiggy/mcp`, which calls `https://mcp.swiggy.com/food` server-side with the sealed session cookie. The Nagpur directory answers only when Swiggy is not connected or a live call fails in transport; once a run falls back it stays on the directory. Every trace step carries `source` (`swiggy-mcp` or `nagpur-directory`), `fallback` (why), and, for live steps, `raw` (the Swiggy payload). Model calls stay on `/api/llm/chat`. `place_food_order` and `confirm_order` stay blocked unless the server sets `SWIGGY_ALLOW_PLACE_ORDER=true`.
+
+Locally, run it with `vercel dev` (not `vite`), so `/api/*` exists:
+
+1. `.env.local` with `SESSION_SECRET` (16+ random characters) and `GROQ_API_KEY`. Leave `SWIGGY_MCP_CLIENT_ID` unset if Swiggy rejects the `http://localhost:3000/api/swiggy/auth/callback` redirect for the static client; the server then registers one dynamically.
+2. `npx vercel dev`, open `http://localhost:3000`, click Connect Swiggy, and sign in with phone and OTP.
+3. `npm run live-first` checks the fallback and the money gate headlessly. `SWIGGY_SESSION=<swiggy_session cookie> npx tsx test/swiggy-khamla-live.ts khamla-live.json` captures the raw restaurants and menus for a saved Khamla address, read-only.
+
 ## What is real and what is a stub
 
 - Real: every model call, the prompts, the parsing, the gates, the rule checks, the trace.
