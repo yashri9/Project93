@@ -234,7 +234,7 @@ export async function callModel(input: { provider: Provider; key: string; model:
             ? await fetch(input.proxy, {
                   method: 'POST',
                   headers: { 'content-type': 'application/json' },
-                  body: JSON.stringify({ provider: input.provider, model: input.model, system: input.system, messages: input.messages, json: jsonMode, temperature: 0.2, max_tokens: 1100 }),
+                  body: JSON.stringify({ provider: input.provider, model: input.model, system: input.system, messages: input.messages, json: jsonMode, temperature: 0.2, max_tokens: 1500 }),
               })
             : await fetch(PROVIDERS[input.provider].url, { method: 'POST', headers, body: JSON.stringify(body) });
         const raw = await response.text();
