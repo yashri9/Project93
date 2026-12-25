@@ -41,6 +41,9 @@ import {
 } from './brain';
 import { RemoteSurface } from './food/remoteSurface';
 import { Surface } from './food/surface';
+import { DirectorySurface } from './food/directorySurface';
+import { directoryChecks } from './food/directoryChecks';
+import { SERVER_PROXY, serverKeyStatus } from './llm';
 import { runAgent as runFoodAgent, type RuleCheck, type TaskBrief } from './food/agent';
 
 type Msg = {
@@ -128,7 +131,9 @@ const wait = (ms: number) => (ms < 1000 ? `${Math.round(ms)}ms` : `${Math.round(
 function Brain() {
     const [provider, setProvider] = useState<Provider>(DEFAULT_PROVIDER);
     const [model, setModel] = useState(DEFAULT_MODEL);
-    const [key, setKey] = useState('');
+    // No key is ever typed here: the server holds it. This stays empty so nothing regresses.
+    const [key] = useState('');
+    const [keyStatus, setKeyStatus] = useState<{ configured: boolean; message: string; model?: string } | null>(null);
     const [worker, setWorker] = useState('');
     const [messages, setMessages] = useState<Msg[]>([]);
     const [state, setState] = useState<BrainState>(INITIAL_STATE);
@@ -142,6 +147,10 @@ function Brain() {
     const [hop, setHop] = useState('');
     const [retryNote, setRetryNote] = useState('');
     const [swiggyConnected, setSwiggyConnected] = useState(false);
+
+    useEffect(() => {
+        void serverKeyStatus().then(setKeyStatus);
+    }, []);
 
     const stateRef = useRef<BrainState>(INITIAL_STATE);
     const swiggyRef = useRef(false);
@@ -221,7 +230,7 @@ function Brain() {
                 provider,
                 key,
                 model,
-                proxy: worker.trim() || undefined,
+                proxy: worker.trim() || SERVER_PROXY,
                 system: systemPrompt(stateRef.current, execRef.current, clientEvent) + (schemaNote ? `\n\nSCHEMA FIX REQUIRED: ${schemaNote}` : ''),
                 messages: historyWindow(apiRef.current),
                 onRetry: (notice) => setRetryNote(`Rate limited, retrying in ${wait(notice.waitMs)} (attempt ${notice.attempt} of ${notice.of})`),
@@ -263,11 +272,13 @@ function Brain() {
                 setHop(`Handoff to the ${agentKey} agent`);
                 setAgents((current) => ({ ...current, [agentKey]: { status: 'active', steps: [], calls: 0, ms: 0 } }));
                 let toolResult: AgentResult;
-                if (brief.task === 'order_food' && key.trim() && !worker.trim()) {
+                if (brief.task === 'order_food' && (worker.trim() || keyStatus?.configured)) {
                     // Layer 2: the real food agent, one Surface per order, pinned to the locked address.
+                    // Three sources, never confused: live Swiggy when connected, else the Nagpur
+                    // directory. The fixture Surface stays importable for the headless tests.
                     const surface = swiggyRef.current
                         ? new RemoteSurface(brief.address_id as string)
-                        : new Surface(brief.address_id as string);
+                        : new DirectorySurface(brief.address_id as string);
                     const food = await runFoodAgent({
                         brief: {
                             task: 'order_food',
@@ -277,10 +288,11 @@ function Brain() {
                             constraints: brief.constraints,
                             confirm_before_pay: true,
                         } as TaskBrief,
-                        surface,
+                        surface: surface as unknown as Surface,
                         provider,
                         key,
                         model,
+                        proxy: worker.trim() || SERVER_PROXY,
                         onRetry: (notice) => setRetryNote(`Rate limited, retrying in ${wait(notice.waitMs)} (attempt ${notice.attempt} of ${notice.of})`),
                         onStep: (step) => {
                             setAgents((current) => ({
@@ -295,7 +307,7 @@ function Brain() {
                             setHop(`${agentKey} agent: ${step.tool}`);
                         },
                     });
-                    rules = food.rules;
+                    rules = surface instanceof DirectorySurface ? [...food.rules, ...directoryChecks(food.result, surface)] : food.rules;
                     setRetryNote('');
                     toolResult = {
                         status: (food.result.status === 'pending' ? 'ready_to_confirm' : food.result.status) as AgentResult['status'],
@@ -383,8 +395,8 @@ function Brain() {
     async function send(text: string) {
         const trimmed = text.trim();
         if (!trimmed || busy) return;
-        if (!worker.trim() && !key.trim()) {
-            setError(`Paste your ${PROVIDERS[provider].label} API key, or a Worker URL that holds it.`);
+        if (!worker.trim() && keyStatus && !keyStatus.configured) {
+            setError(keyStatus.message);
             return;
         }
         setInput('');
@@ -713,17 +725,7 @@ function Brain() {
                 value={model}
                 onChange={(value: string) => setModel(value)}
             />
-            <label className="brain-label" htmlFor="brain-key">{PROVIDERS[provider].label} API key</label>
-            <input
-                id="brain-key"
-                className="brain-field"
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                value={key}
-                placeholder={PROVIDERS[provider].keyHint}
-                onChange={(event) => setKey(event.target.value)}
-            />
+            <Caption>{keyStatus ? keyStatus.message : 'Checking the model key on the server…'}</Caption>
             <label className="brain-label" htmlFor="brain-worker">Worker URL (optional)</label>
             <input
                 id="brain-worker"
@@ -735,7 +737,7 @@ function Brain() {
                 placeholder="https://brain-proxy.example.workers.dev/chat"
                 onChange={(event) => setWorker(event.target.value)}
             />
-            <Caption>{worker.trim() ? `Calls go to your Worker, which holds the key. Model ${model}. This page can only reach a Worker whose exact origin is allowed in the File's config; if it fails to fetch, that origin still has to be added.` : `Calls go from your browser straight to ${PROVIDERS[provider].label}. Model ${model}.`}</Caption>
+            <Caption>{worker.trim() ? `Calls go to your Worker, which holds the key. Model ${model}. This page can only reach a Worker whose exact origin is allowed in the File's config; if it fails to fetch, that origin still has to be added.` : `Calls go to this site's /api/llm/chat, where the server adds the key. Model ${model}. The key is never sent to the browser.`}</Caption>
             <Callout title="Which model to pick" tone="note">
                 The model is pinned, not auto-routed. A failed, empty, slow or rejected reply is retried once, then the error names the model it tried. The trace records which model answered.
             </Callout>
@@ -768,10 +770,10 @@ function Brain() {
         </Group>
 
         <Group label="Conversation" heading>
-            <Callout title={swiggyConnected ? 'Live Swiggy food tools' : 'Everything below is simulated'} tone="warning">
+            <Callout title={swiggyConnected ? 'Live Swiggy food tools' : 'Nagpur directory, not Swiggy'} tone="warning">
                 {swiggyConnected
                     ? 'Groq calls are real. Food layer-2 uses Swiggy MCP via your backend session. Grocery, bills, payments and the Confirm UPI step are still stubs. Real place_order is blocked on the server until you set SWIGGY_ALLOW_PLACE_ORDER=true.'
-                    : 'The model calls are real. The agents and the UPI step are stubs with sample data, so no card here is an order, a payment or a bank receipt. Connect Swiggy above for live menus and addresses.'}
+                    : 'Swiggy is not connected. The food agent is reading the Nagpur directory: 59 real places and 741 real dish names from public sources, with no dish prices, no menu and no checkout. It can find a place and a dish and tell you what two people typically spend there; it cannot price a cart or place an order. Grocery, bills, payments and the UPI step are stubs.'}
             </Callout>
             {messages.length === 0 ? <Caption>Nothing said yet. Pick a slice above, or type your own.</Caption> : null}
             <div className="brain-stack">
