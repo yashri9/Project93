@@ -140,7 +140,8 @@ export class DirectorySurface extends Surface {
                     data: {
                         query: String(args.query ?? ''),
                         city: CITY,
-                        restaurants: places.map((p) => this.placePayload(p)),
+                        restaurants: places.slice(0, 6).map((p) => this.placePayload(p)),
+                        matched: places.length,
                         no_match: places.length === 0,
                         alternatives,
                         note: places.length
@@ -163,7 +164,7 @@ export class DirectorySurface extends Surface {
                     data: {
                         query: String(args.query ?? ''),
                         city: CITY,
-                        results: hits.slice(0, 40).map((h) => this.dishPayload(h.place, h.dish)),
+                        results: hits.slice(0, 8).map((h) => this.dishPayload(h.place, h.dish)),
                         result_count: hits.length,
                         no_match: hits.length === 0,
                         alternatives,
