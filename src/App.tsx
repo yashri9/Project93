@@ -39,7 +39,7 @@ import {
     simulate,
     systemPrompt,
 } from './brain';
-import { RemoteSurface } from './food/remoteSurface';
+import { FederatedSurface } from './food/federatedSurface';
 import { Surface } from './food/surface';
 import { DirectorySurface } from './food/directorySurface';
 import { directoryChecks } from './food/directoryChecks';
@@ -62,7 +62,12 @@ type Msg = {
 };
 
 type AgentKey = 'food' | 'grocery' | 'bills' | 'payments';
-type AgentRun = { status: 'idle' | 'active' | 'done'; steps: { tool: string; summary: string; stub?: boolean }[]; calls: number; ms: number };
+type AgentRun = {
+    status: 'idle' | 'active' | 'done';
+    steps: { tool: string; summary: string; stub?: boolean; source?: string }[];
+    calls: number;
+    ms: number;
+};
 
 const AGENTS: { key: AgentKey; label: string }[] = [
     { key: 'food', label: 'Food' },
@@ -276,9 +281,7 @@ function Brain() {
                     // Layer 2: the real food agent, one Surface per order, pinned to the locked address.
                     // Three sources, never confused: live Swiggy when connected, else the Nagpur
                     // directory. The fixture Surface stays importable for the headless tests.
-                    const surface = swiggyRef.current
-                        ? new RemoteSurface(brief.address_id as string)
-                        : new DirectorySurface(brief.address_id as string);
+                    const surface = new FederatedSurface(brief.address_id as string);
                     const food = await runFoodAgent({
                         brief: {
                             task: 'order_food',
@@ -300,14 +303,21 @@ function Brain() {
                                 [agentKey]: {
                                     ...current[agentKey],
                                     status: 'active',
-                                    steps: [...current[agentKey].steps, { tool: step.tool, summary: step.result_summary }],
+                                    steps: [
+                                        ...current[agentKey].steps,
+                                        { tool: step.tool, summary: step.result_summary, source: step.source },
+                                    ],
                                     calls: current[agentKey].steps.length + 1,
                                 },
                             }));
-                            setHop(`${agentKey} agent: ${step.tool}`);
+                            setHop(`${agentKey} agent: ${step.tool}${step.source ? ` (${step.source})` : ''}`);
                         },
                     });
-                    rules = surface instanceof DirectorySurface ? [...food.rules, ...directoryChecks(food.result, surface)] : food.rules;
+                    const dirSurface = new DirectorySurface(brief.address_id as string);
+                    rules =
+                        surface.usedDirectoryFallback()
+                            ? [...food.rules, ...directoryChecks(food.result, dirSurface)]
+                            : food.rules;
                     setRetryNote('');
                     toolResult = {
                         status: (food.result.status === 'pending' ? 'ready_to_confirm' : food.result.status) as AgentResult['status'],
@@ -318,7 +328,14 @@ function Brain() {
                             coupon_applied: food.result.cart.coupon_applied,
                         },
                         question: food.result.question,
-                        trace: food.result.trace.map((step) => ({ tool: step.tool, args: step.args, result_summary: step.result_summary, agent: agentKey, stub: false })),
+                        trace: food.result.trace.map((step) => ({
+                            tool: step.tool,
+                            args: step.args,
+                            result_summary: step.result_summary,
+                            source: step.source,
+                            agent: agentKey,
+                            stub: false,
+                        })),
                         note: `Layer 2 food agent: ${food.result.trace.length} tool calls. Rule verdicts: ${food.rules.filter((rule) => rule.pass).length} of ${food.rules.length} passed.`,
                     };
                 } else {
@@ -699,7 +716,8 @@ function Brain() {
                     <ul className="brain-steps" key={`steps-${agent.key}`}>
                         {run.steps.map((step, index) => (
                             <li key={`${step.tool}-${index}`} className={step.stub ? 'brain-step-stub' : undefined}>
-                                <strong>{step.tool}</strong>{step.stub ? ' (stub)' : ''} · {step.summary}
+                                <strong>{step.tool}</strong>
+                                {step.stub ? ' (stub)' : step.source ? ` [${step.source}]` : ''} · {step.summary}
                             </li>
                         ))}
                     </ul>
@@ -709,7 +727,7 @@ function Brain() {
 
         <Group label="Connect" heading>
             <Paragraph>
-                The key is held in this tab only, never saved, and sent to nothing except the provider you pick. Nothing on this page is stored on a server.
+                Groq runs on the server via /api/llm/chat — no API key in the browser. Swiggy runs on the server via /api/swiggy/mcp after you Connect. OAuth tokens stay in httpOnly cookies.
             </Paragraph>
             {ENABLED_PROVIDERS.length > 1 ? (
                 <ChoiceRow
@@ -770,10 +788,10 @@ function Brain() {
         </Group>
 
         <Group label="Conversation" heading>
-            <Callout title={swiggyConnected ? 'Live Swiggy food tools' : 'Nagpur directory, not Swiggy'} tone="warning">
+            <Callout title={swiggyConnected ? 'Food: Swiggy MCP first' : 'Food: Swiggy MCP first (not signed in — directory fallback)'} tone="warning">
                 {swiggyConnected
-                    ? 'Groq calls are real. Food layer-2 uses Swiggy MCP via your backend session. Grocery, bills, payments and the Confirm UPI step are still stubs. Real place_order is blocked on the server until you set SWIGGY_ALLOW_PLACE_ORDER=true.'
-                    : 'Swiggy is not connected. The food agent is reading the Nagpur directory: 59 real places and 741 real dish names from public sources, with no dish prices, no menu and no checkout. It can find a place and a dish and tell you what two people typically spend there; it cannot price a cart or place an order. Grocery, bills, payments and the UPI step are stubs.'}
+                    ? 'Layer-2 tries live Swiggy on every tool call. If a call fails, it falls back to the Nagpur directory and labels the source in the trace. place_order stays blocked on the server. Grocery, bills, payments and UPI are still stubs.'
+                    : 'Connect Swiggy for live menus and carts. Until then, MCP calls fail and layer-2 falls back to the Nagpur directory (59 places, 741 dish names, no dish prices or checkout). Trace steps show which source answered.'}
             </Callout>
             {messages.length === 0 ? <Caption>Nothing said yet. Pick a slice above, or type your own.</Caption> : null}
             <div className="brain-stack">
