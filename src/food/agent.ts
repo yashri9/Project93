@@ -253,7 +253,9 @@ export async function callModel(input: { provider: Provider; key: string; model:
         }
         return { ok: response.ok, status: response.status, raw, retryAfter: response.headers?.get?.('retry-after') ?? null };
     };
-    let result = await send(true);
+    // No response_format here: the prompt already demands one JSON object, and Groq answers a
+    // rejected JSON-mode generation with a 400 that costs a whole extra call to recover from.
+    let result = await send(false);
     if (!result.ok && result.status === 429) {
         for (let attempt = 2; attempt <= RATE_LIMIT_ATTEMPTS && !result.ok && result.status === 429; attempt++) {
             const hinted = retryAfterMs(result.raw, result.retryAfter);
