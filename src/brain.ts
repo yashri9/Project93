@@ -407,7 +407,7 @@ export async function callModel(input: { provider: Provider; key: string; model:
         let result: { ok: boolean; status: number; raw: string; retryAfter?: string | null };
         try {
             result = await once(modelName, true);
-            if (!result.ok && result.status === 400 && /response_format|json_object|json mode/i.test(result.raw)) {
+            if (!result.ok && result.status === 400 && /response_format|json_object|json mode|json/i.test(result.raw)) {
                 result = await once(modelName, false);
             }
             if (!result.ok && result.status === 429) {
@@ -433,8 +433,10 @@ export async function callModel(input: { provider: Provider; key: string; model:
         if (!result.ok) {
             let detail = result.raw.slice(0, 200);
             try {
-                const parsedError = JSON.parse(result.raw).error;
-                detail = typeof parsedError === 'string' ? parsedError : (parsedError?.message ?? detail);
+                const parsedBody = JSON.parse(result.raw);
+                const parsedError = parsedBody.error;
+                // A server-held key answers { error: 'key_not_configured', message: '...' }: the message is the useful half.
+                detail = typeof parsedError === 'string' ? (parsedBody.message ?? parsedError) : (parsedError?.message ?? detail);
             } catch {}
             problems.push(`${modelName}: ${result.status} ${detail}`);
             continue;
