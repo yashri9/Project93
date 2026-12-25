@@ -10,7 +10,8 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:3001',
-        changeOrigin: true,
+        // Keep Host: localhost:3000 so OAuth redirect_uri is not 127.0.0.1:3001.
+        changeOrigin: false,
       },
     },
   },

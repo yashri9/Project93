@@ -10,13 +10,28 @@ export function redirect(res: VercelResponse, location: string) {
     res.end();
 }
 
+function normalizePublicHost(raw: string): string {
+    const first = raw.split(',')[0]?.trim() ?? raw;
+    const bare = first.replace(/^https?:\/\//i, '');
+    const hostname = bare.split(':')[0] ?? bare;
+  const port = bare.includes(':') ? bare.split(':')[1] : '';
+    if (hostname === '127.0.0.1' || hostname === 'localhost') {
+        const publicPort = port === '3001' || !port ? '3000' : port;
+        return `localhost:${publicPort}`;
+    }
+    return bare;
+}
+
 export function baseUrl(req: VercelRequest): string {
     const fromEnv = process.env.SWIGGY_APP_ORIGIN?.replace(/\/$/, '');
     if (fromEnv) return fromEnv;
-    const host = req.headers['x-forwarded-host'] ?? req.headers.host;
-    const proto = (req.headers['x-forwarded-proto'] as string) ?? 'https';
-    if (host) return `${proto}://${host}`;
-    return 'http://localhost:3000';
+    const rawHost = req.headers['x-forwarded-host'] ?? req.headers.host;
+    if (!rawHost || typeof rawHost !== 'string') return 'http://localhost:3000';
+    const host = normalizePublicHost(rawHost);
+    let proto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim();
+    if (!proto) proto = host.startsWith('localhost') ? 'http' : 'https';
+    if (host.startsWith('localhost') && proto === 'https') proto = 'http';
+    return `${proto}://${host}`;
 }
 
 export function redirectUri(req: VercelRequest): string {
