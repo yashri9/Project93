@@ -10,7 +10,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { loadEnvLocal } from './load-env-local.js';
 
-loadEnvLocal();
+loadEnvLocal(ROOT);
 
 const PORT = Number(process.env.LOCAL_API_PORT ?? 3001);
 
